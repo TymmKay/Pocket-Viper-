@@ -1,9 +1,10 @@
-name: Release Build
+name: Release Build & Android APK
 
 on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -20,6 +21,12 @@ jobs:
         with:
           node-version: 22
 
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
       - name: Install dependencies
         run: |
           if [ -f package-lock.json ]; then
@@ -28,21 +35,67 @@ jobs:
             npm install
           fi
 
-      - name: Typecheck and build
+      - name: Typecheck, build web assets, and sync Android
         run: |
           npm run lint
           npm run build
+          npx cap sync android
 
-      - name: Package static release archive
+      - name: Prepare Android release signing keystore
+        id: keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          cd dist
-          zip -r ../pocket-viper-${{ github.ref_name }}.zip .
+          KS_PATH="${{ github.workspace }}/android/release.keystore"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KS_PATH"
+            echo "ANDROID_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
+          else
+            keytool -genkeypair -v \
+              -keystore "$KS_PATH" \
+              -storetype PKCS12 \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -alias pocketviper \
+              -storepass pocketviper123 \
+              -keypass pocketviper123 \
+              -dname "CN=Pocket Viper, O=Pocket Viper, C=US"
+            echo "ANDROID_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=pocketviper123" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=pocketviper" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=pocketviper123" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build Android Release APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease
+
+      - name: Package release artifacts
+        run: |
+          TAG_NAME="${GITHUB_REF_NAME:-manual}"
+          cp android/app/build/outputs/apk/release/app-release.apk "pocket-viper-${TAG_NAME}.apk"
+          (cd dist && zip -r "../pocket-viper-${TAG_NAME}-web.zip" .)
+
+      - name: Upload APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pocket-viper-release-apk
+          path: pocket-viper-*.apk
 
       - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "${{ github.ref_name }}" \
-            "pocket-viper-${{ github.ref_name }}.zip" \
+            "pocket-viper-${{ github.ref_name }}.apk" \
+            "pocket-viper-${{ github.ref_name }}-web.zip" \
             --title "Pocket Viper ${{ github.ref_name }}" \
             --generate-notes

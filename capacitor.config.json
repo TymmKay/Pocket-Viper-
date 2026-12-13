@@ -1,0 +1,9 @@
+{
+  "appId": "com.pocketviper.game",
+  "appName": "Pocket Viper",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#121417",
+    "allowMixedContent": false
+  }
+}
