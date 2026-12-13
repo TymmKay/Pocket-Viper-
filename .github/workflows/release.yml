@@ -115,6 +115,7 @@ jobs:
             gh release upload "$RELEASE_TAG" "$APK_FILE" "$WEB_ZIP" --clobber
           else
             gh release create "$RELEASE_TAG" "$APK_FILE" "$WEB_ZIP" \
+              --target "${{ github.sha }}" \
               --title "Pocket Viper ${RELEASE_TAG}" \
               --generate-notes
           fi
