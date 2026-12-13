@@ -4,7 +4,14 @@ on:
   push:
     tags:
       - 'v*'
+  release:
+    types: [published]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.0)'
+        required: false
+        default: 'v1.0.0'
 
 permissions:
   contents: write
@@ -27,12 +34,15 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Install dependencies
         run: |
           if [ -f package-lock.json ]; then
             npm ci
           else
-            npm install
+            npm install --legacy-peer-deps
           fi
 
       - name: Typecheck, build web assets, and sync Android
@@ -42,7 +52,6 @@ jobs:
           npx cap sync android
 
       - name: Prepare Android release signing keystore
-        id: keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -77,9 +86,16 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease
 
-      - name: Package release artifacts
+      - name: Resolve release tag and package artifacts
         run: |
-          TAG_NAME="${GITHUB_REF_NAME:-manual}"
+          if [ "${{ github.event_name }}" = "release" ]; then
+            TAG_NAME="${{ github.event.release.tag_name }}"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG_NAME="${{ inputs.tag }}"
+          else
+            TAG_NAME="${GITHUB_REF_NAME}"
+          fi
+          echo "RELEASE_TAG=$TAG_NAME" >> "$GITHUB_ENV"
           cp android/app/build/outputs/apk/release/app-release.apk "pocket-viper-${TAG_NAME}.apk"
           (cd dist && zip -r "../pocket-viper-${TAG_NAME}-web.zip" .)
 
@@ -89,13 +105,16 @@ jobs:
           name: pocket-viper-release-apk
           path: pocket-viper-*.apk
 
-      - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Attach APK to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ github.ref_name }}" \
-            "pocket-viper-${{ github.ref_name }}.apk" \
-            "pocket-viper-${{ github.ref_name }}-web.zip" \
-            --title "Pocket Viper ${{ github.ref_name }}" \
-            --generate-notes
+          APK_FILE="pocket-viper-${RELEASE_TAG}.apk"
+          WEB_ZIP="pocket-viper-${RELEASE_TAG}-web.zip"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$APK_FILE" "$WEB_ZIP" --clobber
+          else
+            gh release create "$RELEASE_TAG" "$APK_FILE" "$WEB_ZIP" \
+              --title "Pocket Viper ${RELEASE_TAG}" \
+              --generate-notes
+          fi
