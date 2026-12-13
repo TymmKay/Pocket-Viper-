@@ -8,6 +8,8 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { RetroDPad } from './components/RetroDPad';
 import { GRID_SIZE, SnakeCanvas } from './components/SnakeCanvas';
 import {
@@ -966,6 +968,11 @@ export default function App() {
                   })}
                 </div>
               </div>
+
+              <PWAInstallButton
+                accentColor={palette.accent}
+                accentTextColor={palette.accentText}
+              />
             </section>
 
             {/* High Scores Ledger */}
@@ -1056,6 +1063,7 @@ export default function App() {
           </aside>
         </div>
       </main>
+      <OfflineIndicator />
     </div>
   );
 }
