@@ -1,0 +1,6 @@
+{
+  "name": "Pocket Viper",
+  "description": "Retro pixel-art Snake arcade game with chiptune audio and smooth touch controls.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
